@@ -1,4 +1,5 @@
 #include "server.h"
+#include <errno.h>
 
 #define DEFAULT_ROOM "Lobby"
 
@@ -485,6 +486,27 @@ else if(strcmp(arguments[0], "leave") == 0)
       }
 
       memset(buffer, 0, sizeof(buffer));
+      }
+      else{
+        // Retry if the read was interrupted
+        if(received < 0 && errno == EINTR) {
+          continue;
+        }
+
+        // Remove the disconnected user from the list of connected users
+        // Remove the disconnected user from all rooms and direct connections
+        pthread_mutex_lock(&mutex);
+
+        if(currentUser != NULL) {
+          head = removeUser(head, currentUser); 
+          currentUser = NULL;
+        }
+
+        pthread_mutex_unlock(&mutex);
+
+        // Close the disconnected client's socket
+        close(client);
+        break;
       }
    }
 
