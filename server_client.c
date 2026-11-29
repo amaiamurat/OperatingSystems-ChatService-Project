@@ -414,28 +414,70 @@ else if(strcmp(arguments[0], "leave") == 0)
         // Remove the initiating user from all rooms and direct connections, then close the socket descriptor.
         close(client);
       }                         
-      else { 
-        /////////////////////////////////////////////////////////////
-        // 3. sending a message
-           
-        // send a message in the following format followed by the promt chat> to the appropriate receipients based on rooms, DMs
-        // ::[userfrom]> <message>
-              
-        sprintf(tmpbuf,"\n::%s> %s\nchat>", "PUTUSERFROM", sbuffer);
-        strcpy(sbuffer, tmpbuf);
-                       
-        struct node *recipient = head;
-        while(recipient != NULL) {
-                     
-          if(client != recipient->socket){  // dont send to yourself 
-                       
-            send(recipient->socket , sbuffer , strlen(sbuffer) , 0 ); 
-          }
-          recipient = recipient->next;
-        }
+      else {
+         /////////////////////////////////////////////////////////////
+         // 3. sending a message
+
+         // Store the socket numbers of users who should receive the message
+         int recipientSockets[max_clients];
+         int recipientCount = 0;
+
+         // Protect the shared user, room, and connection lists
+         pthread_mutex_lock(&mutex);
+
+         // Format the message using the sender's actual username
+         snprintf(tmpbuf, sizeof(tmpbuf), "\n::%s> %.*s\nchat>",
+                  currentUser->username,
+                  (int)(sizeof(tmpbuf) - USERNAMELENGTH - 20),
+                  sbuffer);
+
+         // Start at the first connected user
+         struct node *recipient = head;
+
+         while(recipient != NULL) {
+
+            // Do not send the message back to the sender
+            if(recipient != currentUser) {
+
+               int sharesRoom = 0;
+
+               // Check whether the sender and recipient share a room
+               struct user_room *userRoom = currentUser->rooms;
+
+               while(userRoom != NULL && !sharesRoom) {
+
+                  if(isMember(recipient, userRoom->room)) {
+                     sharesRoom = 1;
+                  }
+
+                  userRoom = userRoom->next;
+               }
+
+               // Check whether the recipient has a direct connection
+               if(sharesRoom || isDirectlyConnected(currentUser, recipient)) {
+
+                  // Save the recipient's socket for message delivery
+                  if(recipientCount < max_clients) {
+                     recipientSockets[recipientCount] = recipient->socket;
+                     recipientCount++;
+                  }
+               }
+            }
+
+            recipient = recipient->next;
+         }
+
+         pthread_mutex_unlock(&mutex);
+
+         // Send the message only to eligible recipients
+         for(i = 0; i < recipientCount; i++) {
+            send(recipientSockets[i], tmpbuf, strlen(tmpbuf), 0);
+         }
       }
+
       memset(buffer, 0, sizeof(buffer));
       }
    }
+
    return NULL;
-}
+} 
