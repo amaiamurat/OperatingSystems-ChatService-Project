@@ -105,130 +105,233 @@ void *client_receive(void *ptr) {
 
             // get the first token 
 
-             arguments[0] = strtok(cmd, delimiters);
+            i = 0;
+             arguments[i] = strtok(cmd, delimiters);
 
             // walk through other tokens 
 
-             i = 0;
-             while( arguments[i] != NULL ) {
-                arguments[++i] = strtok(NULL, delimiters); 
-                strcpy(arguments[i-1], trimwhitespace(arguments[i-1]));
+             while( arguments[i] != NULL && i < 79) {
+                arguments[i] = trimwhitespace(arguments[i]);
+                i++; 
+                arguments[i] = strtok(NULL, delimiters);
              } 
 
-             // Arg[0] = command
-             // Arg[1] = user or room
-             
+             // Handle an empty cmd 
+             if(arguments[0] == NULL) {
+              memset(buffer, 0, sizeof(buffer));
+              continue;
+             }
+
              /////////////////////////////////////////////////////
              // 2. Execute command: TODO
 
+             if(strcmp(arguments[0], "create") == 0)
+             {
+                // Check whether the user provided a room name
+                if(arguments[1] == NULL) {
+                  snprintf(buffer, sizeof(buffer), "Please provide a room name.\nchat>");
+                }
+                // Check whether the room name is too long
+                else if(strlen(arguments[1]) >= ROOMNAMELENGTH) {
+                  snprintf(buffer, sizeof(buffer), "Room name is too long.\nchat>");
+                }
+                else {
+                  pthread_mutex_lock(&mutex);
 
-            if(strcmp(arguments[0], "create") == 0)
-            {
-               printf("create room: %s\n", arguments[1]); 
-              
-               // perform the operations to create room arg[1]
-              
-              
-               sprintf(buffer, "\nchat>");
-               send(client , buffer , strlen(buffer) , 0 ); // send back to client
-            }
+                  // Check whether the room already exists
+                  if(findRoom(roomHead, arguments[1]) != NULL) {
+                    snprintf(buffer, sizeof(buffer), "Room already exists.\nchat>");
+                  }
+                  else {
+                    // Create the new room and add it to the room list
+                    roomHead = insertRoom(roomHead, arguments[1]);
+
+                    if(roomHead != NULL) {
+                      snprintf(buffer, sizeof(buffer), "Room %s created successfully.\nchat>", arguments[1]);
+                    }
+                    else {
+                      snprintf(buffer, sizeof(buffer), "Error creating room.\nchat>");
+                    }
+                  }
+                  pthread_mutex_unlock(&mutex);
+                }
+
+                send(client, buffer, strlen(buffer), 0);
+              }
+
             else if (strcmp(arguments[0], "join") == 0)
             {
-               printf("join room: %s\n", arguments[1]);  
 
-               // perform the operations to join room arg[1]
-              
-               sprintf(buffer, "\nchat>");
-               send(client , buffer , strlen(buffer) , 0 ); // send back to client
+              // Check whether the user provided a room name
+              if(arguments[1] == NULL) {
+                snprintf(buffer, sizeof(buffer), "Please provide a room name.\nchat>");
+              }
+              else{
+                pthread_mutex_lock(&mutex);
+
+                // Find the desired room
+                struct Room *room = findRoom(roomHead, arguments[1]);
+                
+                if(room == NULL) {
+                  snprintf(buffer, sizeof(buffer), "Room does not exist.\nchat>");
+                }
+
+                // Check whether the user already belongs to the room
+                else if(isMember(currentUser, room)) {
+                  snprintf(buffer, sizeof(buffer), "You are already in this room.\nchat>");
+                }
+                else if(addMember(currentUser, room)== 1) {
+                  snprintf(buffer, sizeof(buffer), "You joined %s successfully.\nchat>", arguments[1]);
+                }
+                else{
+                  snprintf(buffer, sizeof(buffer), "Error joining room.\nchat>");
+                }
+
+                pthread_mutex_unlock(&mutex);
+
+              }
+
+              send(client, buffer, strlen(buffer), 0);
             }
-            else if (strcmp(arguments[0], "leave") == 0)
-            {
-               printf("leave room: %s\n", arguments[1]); 
 
-               // perform the operations to leave room arg[1]
 
-               sprintf(buffer, "\nchat>");
-               send(client , buffer , strlen(buffer) , 0 ); // send back to client
-            } 
-            else if (strcmp(arguments[0], "connect") == 0)
-            {
-               printf("connect to user: %s \n", arguments[1]);
+else if(strcmp(arguments[0], "leave") == 0)
+{
+   // Check whether the user provided a room name
+   if(arguments[1] == NULL) {
+      snprintf(buffer, sizeof(buffer), "Please provide a room name.\nchat>");
+   }
+   else {
+      pthread_mutex_lock(&mutex);
 
-               // perform the operations to connect user with socket = client from arg[1]
+      // Find the desired room
+      struct Room *room = findRoom(roomHead, arguments[1]);
 
-               sprintf(buffer, "\nchat>");
-               send(client , buffer , strlen(buffer) , 0 ); // send back to client
-            }
-            else if (strcmp(arguments[0], "disconnect") == 0)
-            {             
-               printf("disconnect from user: %s\n", arguments[1]);
+      // Check whether the room exists
+      if(room == NULL) {
+         snprintf(buffer, sizeof(buffer), "Room does not exist.\nchat>");
+      }
+      // Check whether the user belongs to the room
+      else if(!isMember(currentUser, room)) {
+         snprintf(buffer, sizeof(buffer), "You are not in this room.\nchat>");
+      }
+      // Remove the user from the room
+      else if(removeMember(currentUser, room) == 1) {
+         snprintf(buffer, sizeof(buffer), "You left %s successfully.\nchat>", arguments[1]);
+      }
+      else {
+         snprintf(buffer, sizeof(buffer), "Error leaving room.\nchat>");
+      }
+
+      pthread_mutex_unlock(&mutex);
+   }
+
+   send(client, buffer, strlen(buffer), 0);
+}
+
+  else if (strcmp(arguments[0], "connect") == 0)
+    {
+      printf("connect to user: %s \n", arguments[1]);
+
+      // perform the operations to connect user with socket = client from arg[1]
+
+        sprintf(buffer, "\nchat>");
+        send(client , buffer , strlen(buffer) , 0 ); // send back to client
+        }
+        else if (strcmp(arguments[0], "disconnect") == 0)
+          {             
+            printf("disconnect from user: %s\n", arguments[1]);
                
-               // perform the operations to disconnect user with socket = client from arg[1]
+            // perform the operations to disconnect user with socket = client from arg[1]
                 
-               sprintf(buffer, "\nchat>");
-               send(client , buffer , strlen(buffer) , 0 ); // send back to client
-            }                  
-            else if (strcmp(arguments[0], "rooms") == 0)
-            {
-                printf("List all the rooms\n");
+            sprintf(buffer, "\nchat>");
+            send(client , buffer , strlen(buffer) , 0 ); // send back to client
+          }                  
+
+          else if (strcmp(arguments[0], "rooms") == 0) {
+            pthread_mutex_lock(&mutex);
+
+            // Start the room list response
+            snprintf(buffer, sizeof(buffer), "Available rooms:\n");
+
+            // Start at the first room in the room list
+            struct Room *currentRoom = roomHead;
+
+            // Add each room name to the response
+            while(currentRoom != NULL) {
+
+              // Make sure there is enough space in the response buffer
+              if(strlen(buffer) + strlen(currentRoom->name) + 2 >= sizeof(buffer)) {
+                break;
+              }
+
+              strcat(buffer, currentRoom->name);
+              strcat(buffer, "\n");
+
+      currentRoom = currentRoom->next;
+   }
+
+   // Display a message if no rooms exist
+   if(roomHead == NULL) {
+      snprintf(buffer, sizeof(buffer), "No rooms available.\n");
+   }
+
+   pthread_mutex_unlock(&mutex);
+
+   // Add the chat prompt
+   if(strlen(buffer) + strlen("chat>") < sizeof(buffer)) {
+      strcat(buffer, "chat>");
+   }
+
+   send(client, buffer, strlen(buffer), 0);
+}
+
+   else if (strcmp(arguments[0], "users") == 0) {
+    printf("List all the users\n");
               
-                // must add put list of users into buffer to send to client
-       
-              
-                strcat(buffer, "\nchat>");
-                send(client , buffer , strlen(buffer) , 0 ); // send back to client                            
-            }   
-            else if (strcmp(arguments[0], "users") == 0)
-            {
-                printf("List all the users\n");
-              
-                // must add put list of users into buffer to send to client
+    // must add put list of users into buffer to send to client
                 
-                strcat(buffer, "\nchat>");
-                send(client , buffer , strlen(buffer) , 0 ); // send back to client
-            }                           
-            else if (strcmp(arguments[0], "login") == 0)
-            {
+    strcat(buffer, "\nchat>");
+    send(client , buffer , strlen(buffer) , 0 ); // send back to client
+    }                           
+    else if (strcmp(arguments[0], "login") == 0)
+    {
                 
-                //rename their guestID to username. Make sure any room or DMs have the updated username.
+    //rename their guestID to username. Make sure any room or DMs have the updated username.
                 
-                sprintf(buffer, "\nchat>");
-                send(client , buffer , strlen(buffer) , 0 ); // send back to client
-            } 
-            else if (strcmp(arguments[0], "help") == 0 )
-            {
-                sprintf(buffer, "login <username> - \"login with username\" \ncreate <room> - \"create a room\" \njoin <room> - \"join a room\" \nleave <room> - \"leave a room\" \nusers - \"list all users\" \nrooms -  \"list all rooms\" \nconnect <user> - \"connect to user\" \nexit - \"exit chat\" \n");
-                send(client , buffer , strlen(buffer) , 0 ); // send back to client 
-            }
-            else if (strcmp(arguments[0], "exit") == 0 || strcmp(arguments[0], "logout") == 0)
-            {
+    sprintf(buffer, "\nchat>");
+    send(client , buffer , strlen(buffer) , 0 ); // send back to client
+    } 
+    else if (strcmp(arguments[0], "help") == 0 ) {
+      sprintf(buffer, "login <username> - \"login with username\" \ncreate <room> - \"create a room\" \njoin <room> - \"join a room\" \nleave <room> - \"leave a room\" \nusers - \"list all users\" \nrooms -  \"list all rooms\" \nconnect <user> - \"connect to user\" \nexit - \"exit chat\" \n");
+      send(client , buffer , strlen(buffer) , 0 ); // send back to client 
+      }
+      else if (strcmp(arguments[0], "exit") == 0 || strcmp(arguments[0], "logout") == 0) {
     
-                //Remove the initiating user from all rooms and direct connections, then close the socket descriptor.
-                close(client);
-            }                         
-            else { 
-                 /////////////////////////////////////////////////////////////
-                 // 3. sending a message
+        // Remove the initiating user from all rooms and direct connections, then close the socket descriptor.
+        close(client);
+      }                         
+      else { 
+        /////////////////////////////////////////////////////////////
+        // 3. sending a message
            
-                 // send a message in the following format followed by the promt chat> to the appropriate receipients based on rooms, DMs
-                 // ::[userfrom]> <message>
+        // send a message in the following format followed by the promt chat> to the appropriate receipients based on rooms, DMs
+        // ::[userfrom]> <message>
               
-                 sprintf(tmpbuf,"\n::%s> %s\nchat>", "PUTUSERFROM", sbuffer);
-                 strcpy(sbuffer, tmpbuf);
+        sprintf(tmpbuf,"\n::%s> %s\nchat>", "PUTUSERFROM", sbuffer);
+        strcpy(sbuffer, tmpbuf);
                        
-                 currentUser = head;
-                 while(currentUser != NULL) {
+        currentUser = head;
+        while(currentUser != NULL) {
                      
-                     if(client != currentUser->socket){  // dont send to yourself 
+          if(client != currentUser->socket){  // dont send to yourself 
                        
-                         send(currentUser->socket , sbuffer , strlen(sbuffer) , 0 ); 
-                     }
-                     currentUser = currentUser->next;
-                 }
-          
-            }
- 
-         memset(buffer, 0, sizeof(1024));
+            send(currentUser->socket , sbuffer , strlen(sbuffer) , 0 ); 
+          }
+          currentUser = currentUser->next;
+        }
+      }
+      memset(buffer, 0, sizeof(buffer));
       }
    }
    return NULL;
