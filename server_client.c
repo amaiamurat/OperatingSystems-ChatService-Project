@@ -229,44 +229,101 @@ else if(strcmp(arguments[0], "leave") == 0)
    send(client, buffer, strlen(buffer), 0);
 }
 
-  else if (strcmp(arguments[0], "connect") == 0)
-    {
-      printf("connect to user: %s \n", arguments[1]);
+  else if (strcmp(arguments[0], "connect") == 0) {
 
-      // perform the operations to connect user with socket = client from arg[1]
+     // Check whether the user provided a username
+   if(arguments[1] == NULL) {
+      snprintf(buffer, sizeof(buffer), "Please provide a username.\nchat>");
+   }
+   else {
+      pthread_mutex_lock(&mutex);
 
-        sprintf(buffer, "\nchat>");
-        send(client , buffer , strlen(buffer) , 0 ); // send back to client
-        }
-        else if (strcmp(arguments[0], "disconnect") == 0)
-          {             
-            printf("disconnect from user: %s\n", arguments[1]);
-               
-            // perform the operations to disconnect user with socket = client from arg[1]
-                
-            sprintf(buffer, "\nchat>");
-            send(client , buffer , strlen(buffer) , 0 ); // send back to client
-          }                  
+      // Find the user the client wants to connect to
+      struct node *targetUser = findU(head, arguments[1]);
 
-          else if (strcmp(arguments[0], "rooms") == 0) {
-            pthread_mutex_lock(&mutex);
+      // Check whether the requested user exists
+      if(targetUser == NULL) {
+         snprintf(buffer, sizeof(buffer), "User does not exist.\nchat>");
+      }
+      // Prevent users from connecting to themselves
+      else if(targetUser == currentUser) {
+         snprintf(buffer, sizeof(buffer), "You cannot connect to yourself.\nchat>");
+      }
+      // Check whether the users are already connected
+      else if(isDirectlyConnected(currentUser, targetUser)) {
+         snprintf(buffer, sizeof(buffer), "You are already connected to %s.\nchat>", arguments[1]);
+      }
+      // Establish the direct connection
+      else if(addDirectConnection(currentUser, targetUser) == 1) {
+         snprintf(buffer, sizeof(buffer), "You are now connected to %s.\nchat>", arguments[1]);
+      }
+      else {
+         snprintf(buffer, sizeof(buffer), "Error connecting to user.\nchat>");
+      }
 
-            // Start the room list response
-            snprintf(buffer, sizeof(buffer), "Available rooms:\n");
+      pthread_mutex_unlock(&mutex);
+   }
 
-            // Start at the first room in the room list
-            struct Room *currentRoom = roomHead;
+   send(client, buffer, strlen(buffer), 0);
+  }
+  
+  else if (strcmp(arguments[0], "disconnect") == 0) { 
 
-            // Add each room name to the response
-            while(currentRoom != NULL) {
+   // Check whether the user provided a username
+   if(arguments[1] == NULL) {
+      snprintf(buffer, sizeof(buffer), "Please provide a username.\nchat>");
+   }
+   else {
+      pthread_mutex_lock(&mutex);
 
-              // Make sure there is enough space in the response buffer
-              if(strlen(buffer) + strlen(currentRoom->name) + 2 >= sizeof(buffer)) {
-                break;
-              }
+      // Find the user the client wants to disconnect from
+      struct node *targetUser = findU(head, arguments[1]);
 
-              strcat(buffer, currentRoom->name);
-              strcat(buffer, "\n");
+      // Check whether the requested user exists
+      if(targetUser == NULL) {
+         snprintf(buffer, sizeof(buffer), "User does not exist.\nchat>");
+      }
+      // Prevent users from disconnecting from themselves
+      else if(targetUser == currentUser) {
+         snprintf(buffer, sizeof(buffer), "You cannot disconnect from yourself.\nchat>");
+      }
+      // Check whether the users are directly connected
+      else if(!isDirectlyConnected(currentUser, targetUser)) {
+         snprintf(buffer, sizeof(buffer), "You are not connected to %s.\nchat>", arguments[1]);
+      }
+      // Remove the direct connection
+      else if(removeDirectConnection(currentUser, targetUser) == 1) {
+         snprintf(buffer, sizeof(buffer), "You disconnected from %s.\nchat>", arguments[1]);
+      }
+      else {
+         snprintf(buffer, sizeof(buffer), "Error disconnecting from user.\nchat>");
+      }
+
+      pthread_mutex_unlock(&mutex);
+   }
+
+   send(client, buffer, strlen(buffer), 0);
+  }                  
+
+    else if (strcmp(arguments[0], "rooms") == 0) {
+      pthread_mutex_lock(&mutex);
+
+      // Start the room list response
+      snprintf(buffer, sizeof(buffer), "Available rooms:\n");
+
+      // Start at the first room in the room list
+      struct Room *currentRoom = roomHead;
+
+      // Add each room name to the response
+      while(currentRoom != NULL) {
+
+      // Make sure there is enough space in the response buffer
+      if(strlen(buffer) + strlen(currentRoom->name) + 2 >= sizeof(buffer)) {
+        break;
+      }
+
+      strcat(buffer, currentRoom->name);
+      strcat(buffer, "\n");
 
       currentRoom = currentRoom->next;
    }
