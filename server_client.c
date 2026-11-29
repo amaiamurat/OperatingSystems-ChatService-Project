@@ -409,11 +409,23 @@ else if(strcmp(arguments[0], "leave") == 0)
       sprintf(buffer, "login <username> - \"login with username\" \ncreate <room> - \"create a room\" \njoin <room> - \"join a room\" \nleave <room> - \"leave a room\" \nusers - \"list all users\" \nrooms -  \"list all rooms\" \nconnect <user> - \"connect to user\" \nexit - \"exit chat\" \n");
       send(client , buffer , strlen(buffer) , 0 ); // send back to client 
       }
+
       else if (strcmp(arguments[0], "exit") == 0 || strcmp(arguments[0], "logout") == 0) {
-    
-        // Remove the initiating user from all rooms and direct connections, then close the socket descriptor.
+        // Remove the user from the connected-user list, all rooms, and all direct connections.
+        pthread_mutex_lock(&mutex);
+
+        head = removeUser(head, currentUser);
+        currentUser = NULL;
+
+        pthread_mutex_unlock(&mutex);
+
+        // Close the client's socket connection.
         close(client);
-      }                         
+
+        // Stop this client's thread.
+        break;
+      }
+                    
       else {
          /////////////////////////////////////////////////////////////
          // 3. sending a message
@@ -426,53 +438,50 @@ else if(strcmp(arguments[0], "leave") == 0)
          pthread_mutex_lock(&mutex);
 
          // Format the message using the sender's actual username
-         snprintf(tmpbuf, sizeof(tmpbuf), "\n::%s> %.*s\nchat>",
-                  currentUser->username,
-                  (int)(sizeof(tmpbuf) - USERNAMELENGTH - 20),
-                  sbuffer);
+         snprintf(tmpbuf, sizeof(tmpbuf), "\n::%s> %.*s\nchat>", currentUser->username, (int)(sizeof(tmpbuf) - USERNAMELENGTH - 20), sbuffer);
 
          // Start at the first connected user
          struct node *recipient = head;
 
          while(recipient != NULL) {
 
-            // Do not send the message back to the sender
-            if(recipient != currentUser) {
+          // Do not send the message back to the sender
+          if(recipient != currentUser) {
 
-               int sharesRoom = 0;
+            int sharesRoom = 0;
 
-               // Check whether the sender and recipient share a room
-               struct user_room *userRoom = currentUser->rooms;
+            // Check whether the sender and recipient share a room
+            struct user_room *userRoom = currentUser->rooms;
 
-               while(userRoom != NULL && !sharesRoom) {
+            while(userRoom != NULL && !sharesRoom) {
 
-                  if(isMember(recipient, userRoom->room)) {
-                     sharesRoom = 1;
-                  }
+              if(isMember(recipient, userRoom->room)) {
+                sharesRoom = 1;
+              }
 
-                  userRoom = userRoom->next;
-               }
-
-               // Check whether the recipient has a direct connection
-               if(sharesRoom || isDirectlyConnected(currentUser, recipient)) {
-
-                  // Save the recipient's socket for message delivery
-                  if(recipientCount < max_clients) {
-                     recipientSockets[recipientCount] = recipient->socket;
-                     recipientCount++;
-                  }
-               }
+              userRoom = userRoom->next;
             }
 
-            recipient = recipient->next;
-         }
+            // Check whether the recipient has a direct connection
+            if(sharesRoom || isDirectlyConnected(currentUser, recipient)) {
 
-         pthread_mutex_unlock(&mutex);
+              // Save the recipient's socket for message delivery
+              if(recipientCount < max_clients) {
+                recipientSockets[recipientCount] = recipient->socket;
+                recipientCount++;
+              }
+            }
+          }
 
-         // Send the message only to eligible recipients
-         for(i = 0; i < recipientCount; i++) {
-            send(recipientSockets[i], tmpbuf, strlen(tmpbuf), 0);
-         }
+          recipient = recipient->next;
+        }
+
+        pthread_mutex_unlock(&mutex);
+
+        // Send the message only to eligible recipients
+        for(i = 0; i < recipientCount; i++) {
+          send(recipientSockets[i], tmpbuf, strlen(tmpbuf), 0);
+        }
       }
 
       memset(buffer, 0, sizeof(buffer));
