@@ -8,8 +8,8 @@ extern pthread_mutex_t rw_lock;
 extern pthread_mutex_t mutex;
 
 extern struct node *head;
-
-extern char *server_MOTD;
+extern struct Room *roomHead;
+extern const char *server_MOTD;
 
 
 /*
@@ -41,27 +41,58 @@ char *trimwhitespace(char *str)
 
 void *client_receive(void *ptr) {
    int client = *(int *) ptr;  // socket
+
+   free(ptr);
   
    int received, i;
    char buffer[MAXBUFF], sbuffer[MAXBUFF];  //data buffer of 2K  
    char tmpbuf[MAXBUFF];  //data temp buffer of 1K  
-   char cmd[MAXBUFF], username[20];
+   char cmd[MAXBUFF], username[USERNAMELENGTH];
    char *arguments[80];
 
    struct node *currentUser;
+   struct Room *defaultRoom;
+
+   // Create the guest username
+   snprintf(username, sizeof(username), "guest%d", client);
+
+   pthread_mutex_lock(&mutex);
+   head = insertFirstU(head, client, username);
+
+   currentUser = findUserBySocket(head, client);
+   defaultRoom = findRoom(roomHead, DEFAULT_ROOM);
+
+   // Add the guest to the lobby
+   if(currentUser != NULL && defaultRoom != NULL) {
+    if(addMember(currentUser, defaultRoom) == 1) {
+      printf("%s joined the Lobby.\n", username);
+    }
+    else {
+    // Remove the user if their lobby membership can't be created
+    head = removeUser(head, currentUser);
+    currentUser = NULL;
+    }
+   }
+   else {
+    // Remove the user if registration or Lobby lookup has failed
+    if(currentUser != NULL) {
+      head = removeUser(head, currentUser);
+    }
+    currentUser = NULL;
+   }
+   pthread_mutex_unlock(&mutex);
+
+   if(currentUser == NULL) {
+    printf("Error: Could not initialize client %d.\n", client);
+    close(client);
+    return NULL;
+   }
     
    send(client  , server_MOTD , strlen(server_MOTD) , 0 ); // Send Welcome Message of the Day.
 
-   // Creating the guest user name
-  
-   sprintf(username,"guest%d", client);
-   head = insertFirstU(head, client , username);
-   
-   // Add the GUEST to the DEFAULT ROOM (i.e. Lobby)
-
    while (1) {
        
-      if ((received = read(client , buffer, MAXBUFF)) != 0) {
+      if ((received = read(client, buffer, MAXBUFF - 1)) > 0) {
       
             buffer[received] = '\0'; 
             strcpy(cmd, buffer);  

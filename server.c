@@ -54,9 +54,30 @@ int main(int argc, char **argv) {
       //Accept a connection, start a thread
       int new_client = accept_client(chat_serv_sock_fd);
       if(new_client != -1) {
-         pthread_t new_client_thread;
-         pthread_create(&new_client_thread, NULL, client_receive, (void *)&new_client);
-      }
+   pthread_t new_client_thread;
+
+   // Allocate separate memory for this client's socket descriptor.
+   int *client_socket = malloc(sizeof(int));
+
+   if(client_socket == NULL) {
+      perror("malloc");
+      close(new_client);
+      continue;
+   }
+
+   *client_socket = new_client;
+
+   // Give the socket descriptor to the new client thread.
+   if(pthread_create(&new_client_thread, NULL, client_receive, client_socket) != 0) {
+      perror("pthread_create");
+      close(new_client);
+      free(client_socket);
+   }
+   else {
+      // The server does not need to join this client thread later.
+      pthread_detach(new_client_thread);
+   }
+}
    }
 
    close(chat_serv_sock_fd);
