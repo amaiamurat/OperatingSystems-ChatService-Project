@@ -12,6 +12,9 @@ extern struct node *head;
 extern struct Room *roomHead;
 extern const char *server_MOTD;
 
+extern int activeClientThreads;
+extern pthread_cond_t clientsDone;
+
 
 /*
  *Main thread for each client.  Receives all messages
@@ -38,6 +41,16 @@ char *trimwhitespace(char *str)
   end[1] = '\0';
 
   return str;
+}
+
+// Notify the server when a client thread has finished.
+void clientThreadFinished() {
+   pthread_mutex_lock(&mutex);
+
+   activeClientThreads--;
+   pthread_cond_broadcast(&clientsDone);
+
+   pthread_mutex_unlock(&mutex);
 }
 
 void *client_receive(void *ptr) {
@@ -86,6 +99,7 @@ void *client_receive(void *ptr) {
    if(currentUser == NULL) {
     printf("Error: Could not initialize client %d.\n", client);
     close(client);
+    clientThreadFinished();
     return NULL;
    }
     

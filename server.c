@@ -1,4 +1,5 @@
 #include "server.h"
+#include <errno.h>
 
 int chat_serv_sock_fd; //server socket
 
@@ -10,8 +11,13 @@ int numReaders = 0; // keep count of the number of readers
 pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;  // mutex lock
 pthread_mutex_t rw_lock = PTHREAD_MUTEX_INITIALIZER;  // read/write lock
 
-/////////////////////////////////////////////
+// Track active client threads during server shutdown
+int activeClientThreads = 0; 
+pthread_cond_t clientsDone = PTHREAD_COND_INITIALIZER;
 
+volatile sig_atomic_t shutdownRequested = 0;
+
+/////////////////////////////////////////////
 
 char const *server_MOTD = "Thanks for connecting to the BisonChat Server.\n\nchat>";
 
@@ -22,7 +28,12 @@ struct Room *roomHead = NULL;
 
 int main(int argc, char **argv) {
 
-   signal(SIGINT, sigintHandler);
+   struct sigaction sa;
+   memset(&sa, 0, sizeof(sa));
+   sa.sa_handler = sigintHandler;
+   sigemptyset(&sa.sa_mask);
+   sa.sa_flags = 0;
+   sigaction(SIGINT, &sa, NULL);
     
    //////////////////////////////////////////////////////
    // create the default room for all clients to join when 
@@ -51,37 +62,91 @@ int main(int argc, char **argv) {
     
    //Main execution loop
    while(1) {
-      //Accept a connection, start a thread
-      int new_client = accept_client(chat_serv_sock_fd);
-      if(new_client != -1) {
-   pthread_t new_client_thread;
 
-   // Allocate separate memory for this client's socket descriptor.
-   int *client_socket = malloc(sizeof(int));
+    // Accept a connection, start a thread
+    int new_client = accept_client(chat_serv_sock_fd);
 
-   if(client_socket == NULL) {
-      perror("malloc");
-      close(new_client);
+    if(new_client == -1) {
+      if(shutdownRequested) {
+        break;
+      }
       continue;
+      }
+
+      pthread_t new_client_thread;
+
+      // Allocate separate memory for this client's socket descriptor.
+      int *client_socket = malloc(sizeof(int));
+
+      if(client_socket == NULL) {
+        perror("malloc");
+        close(new_client);
+        continue;
+      }
+
+      *client_socket = new_client;
+
+      // Count the new client thread before starting it.
+      pthread_mutex_lock(&mutex);
+      activeClientThreads++;
+      pthread_mutex_unlock(&mutex);
+
+      // Give the socket descriptor to the new client thread.
+      if(pthread_create(&new_client_thread, NULL, client_receive, client_socket) != 0) {
+         perror("pthread_create");
+         close(new_client);
+         free(client_socket);
+
+         // Undo the thread count if creation failed.
+         pthread_mutex_lock(&mutex);
+         activeClientThreads--;
+         pthread_cond_broadcast(&clientsDone);
+         pthread_mutex_unlock(&mutex);
+      }
+      else {
+         // The server does not need to join this client thread later.
+         pthread_detach(new_client_thread);
+      }
    }
 
-   *client_socket = new_client;
+   //////////////////////////////////////////////////////////
+   // Close active client sockets and wait for their threads.
+   //////////////////////////////////////////////////////////
 
-   // Give the socket descriptor to the new client thread.
-   if(pthread_create(&new_client_thread, NULL, client_receive, client_socket) != 0) {
-      perror("pthread_create");
-      close(new_client);
-      free(client_socket);
-   }
-   else {
-      // The server does not need to join this client thread later.
-      pthread_detach(new_client_thread);
-   }
-}
+   printf("\n--------CLOSING ACTIVE USERS--------\n");
+
+   pthread_mutex_lock(&mutex);
+
+   // Tell all connected clients to stop communicating.
+   struct node *user = head;
+
+   while(user != NULL) {
+      shutdown(user->socket, SHUT_RDWR);
+      user = user->next;
    }
 
+   // Wait until all client threads have finished cleaning up.
+   while(activeClientThreads > 0) {
+      pthread_cond_wait(&clientsDone, &mutex);
+   }
+
+   pthread_mutex_unlock(&mutex);
+
+   // Close the server socket.
    close(chat_serv_sock_fd);
-}
+
+   // Free the remaining room list.
+   freeRooms(roomHead);
+   roomHead = NULL;
+
+   printf("Server shutdown complete.\n");
+
+   pthread_cond_destroy(&clientsDone);
+   pthread_mutex_destroy(&mutex);
+   pthread_mutex_destroy(&rw_lock);
+
+   return 0;
+  }
 
 
 int get_server_socket(char *hostname, char *port) {
@@ -148,16 +213,5 @@ int accept_client(int serv_sock) {
 
 /* Handle SIGINT (CTRL+C) */
 void sigintHandler(int sig_num) {
-   printf("Error:Forced Exit.\n");
-
-   //////////////////////////////////////////////////////////
-   //Closing client sockets and freeing memory from user list
-   //
-   //       TODO
-   //////////////////////////////////////////////////////////
-
-   printf("--------CLOSING ACTIVE USERS--------\n");
-
-   close(chat_serv_sock_fd);
-   exit(0);
+  shutdownRequested = 1;
 }
