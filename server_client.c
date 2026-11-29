@@ -287,21 +287,67 @@ else if(strcmp(arguments[0], "leave") == 0)
 }
 
    else if (strcmp(arguments[0], "users") == 0) {
-    printf("List all the users\n");
-              
-    // must add put list of users into buffer to send to client
-                
-    strcat(buffer, "\nchat>");
-    send(client , buffer , strlen(buffer) , 0 ); // send back to client
-    }                           
-    else if (strcmp(arguments[0], "login") == 0)
-    {
-                
-    //rename their guestID to username. Make sure any room or DMs have the updated username.
-                
-    sprintf(buffer, "\nchat>");
-    send(client , buffer , strlen(buffer) , 0 ); // send back to client
-    } 
+    pthread_mutex_lock(&mutex);
+    
+    // Start the response
+    snprintf(buffer, sizeof(buffer), "Connected users:\n");
+
+    // Start at the first user in the user list
+    struct node *user = head;
+
+    // Add each connected user's username to the response
+    while(user != NULL) {
+      // Check that there is enough space in the buffer
+      if(strlen(buffer) + strlen(user->username) + 2 >= sizeof(buffer)) {
+        break;
+      }
+
+      strcat(buffer, user->username);
+      strcat(buffer, "\n");
+      user = user->next;
+    }
+
+    // Add the chat prompt
+    if(strlen(buffer) + strlen("chat>") < sizeof(buffer)) {
+      strcat(buffer, "chat>");
+    }
+
+    pthread_mutex_unlock(&mutex);
+    send(client, buffer, strlen(buffer), 0);
+
+
+  } else if (strcmp(arguments[0], "login") == 0) {
+   // Check whether the user provided a username
+   if(arguments[1] == NULL) {
+      snprintf(buffer, sizeof(buffer), "Please provide a username.\nchat>");
+   }
+      // Check whether the username is too long
+      else if(strlen(arguments[1]) >= USERNAMELENGTH) {
+        snprintf(buffer, sizeof(buffer), "Username is too long.\nchat>");
+   }
+   else {
+      pthread_mutex_lock(&mutex);
+
+      // Check whether the username is already taken
+      struct node *existingUser = findU(head, arguments[1]);
+
+      if(existingUser != NULL && existingUser != currentUser) {
+         snprintf(buffer, sizeof(buffer), "Username is already taken.\nchat>");
+      }
+      // Rename the current user
+      else if(renameUser(head, currentUser, arguments[1]) == 1) {
+         snprintf(buffer, sizeof(buffer), "Username changed to %s successfully.\nchat>", arguments[1]);
+      }
+      else {
+         snprintf(buffer, sizeof(buffer), "Error changing username.\nchat>");
+      }
+
+      pthread_mutex_unlock(&mutex);
+   }
+
+   send(client, buffer, strlen(buffer), 0);
+}
+
     else if (strcmp(arguments[0], "help") == 0 ) {
       sprintf(buffer, "login <username> - \"login with username\" \ncreate <room> - \"create a room\" \njoin <room> - \"join a room\" \nleave <room> - \"leave a room\" \nusers - \"list all users\" \nrooms -  \"list all rooms\" \nconnect <user> - \"connect to user\" \nexit - \"exit chat\" \n");
       send(client , buffer , strlen(buffer) , 0 ); // send back to client 
@@ -321,14 +367,14 @@ else if(strcmp(arguments[0], "leave") == 0)
         sprintf(tmpbuf,"\n::%s> %s\nchat>", "PUTUSERFROM", sbuffer);
         strcpy(sbuffer, tmpbuf);
                        
-        currentUser = head;
-        while(currentUser != NULL) {
+        struct node *recipient = head;
+        while(recipient != NULL) {
                      
-          if(client != currentUser->socket){  // dont send to yourself 
+          if(client != recipient->socket){  // dont send to yourself 
                        
-            send(currentUser->socket , sbuffer , strlen(sbuffer) , 0 ); 
+            send(recipient->socket , sbuffer , strlen(sbuffer) , 0 ); 
           }
-          currentUser = currentUser->next;
+          recipient = recipient->next;
         }
       }
       memset(buffer, 0, sizeof(buffer));
