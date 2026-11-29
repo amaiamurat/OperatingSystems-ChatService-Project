@@ -17,6 +17,9 @@ char const *server_MOTD = "Thanks for connecting to the BisonChat Server.\n\ncha
 
 struct node *head = NULL;
 
+// Keep track of all chat rooms in the server
+struct Room *roomHead = NULL;
+
 int main(int argc, char **argv) {
 
    signal(SIGINT, sigintHandler);
@@ -24,10 +27,17 @@ int main(int argc, char **argv) {
    //////////////////////////////////////////////////////
    // create the default room for all clients to join when 
    // initially connecting
-   //  
-   //    TODO
    //////////////////////////////////////////////////////
 
+   // Create the lobby room and store it in the room list
+   roomHead = insertRoom(roomHead, DEFAULT_ROOM);
+
+   // If the default room can't be created, stop the server
+   if(roomHead == NULL) {
+    printf("ErrorL Could not create the default Lobby room.\n");
+    exit(EXIT_FAILURE);
+   }
+   
    // Open server socket
    chat_serv_sock_fd = get_server_socket();
 
